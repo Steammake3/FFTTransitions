@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QApplication, QWidget, QHBoxLayout, QVBoxLayout, \
 from PySide6.QtCore import Qt, QTimer
 from pathlib import Path
 from threading import Thread
+from audiotrack import error_occured
 
 from ui_data import UIData
 
@@ -43,7 +44,9 @@ def bBPM():
     try: total_data.player.audioB.bpm = float(song_b_bpm_input.text())
     except ValueError: total_data.player.audioB.bpm = None
 
-def alphaset(): total_data.player.set_alpha(which_slider.value()/1000000)
+def alphaset():
+    total_data.player.set_alpha(which_slider.value()/1000000)
+    total_data.player.set_progress()
 def progset(): total_data.player.seek(progress_slider.value()/1000000)
 
 def update_most():
@@ -51,11 +54,21 @@ def update_most():
     progress_slider.setValue(int(total_data.player.progress*1_000_000))
     progress_slider.blockSignals(False)
 
-    if total_data.player.audioA.loaded: song_a_name_label.setText(elide(Path(total_data.song_a_path).name, 20))
-    if total_data.player.audioB.loaded: song_b_name_label.setText(elide(Path(total_data.song_b_path).name, 20))
+    if total_data.player.audioA.loaded_all_but_bpm: song_a_name_label.setText(elide(Path(total_data.song_a_path).name, 20))
+    if total_data.player.audioB.loaded_all_but_bpm: song_b_name_label.setText(elide(Path(total_data.song_b_path).name, 20))
 
-    total_data.player.max_len = max(total_data.player.audioA.samples.shape[1],
-                                    total_data.player.audioB.samples.shape[1])
+def ensure_inits_and_go():
+    try:
+        total_data.player.audioA.length_in_beats = total_data.player.audioA.duration * total_data.player.audioA.bpm / 60
+        total_data.player.audioB.length_in_beats = total_data.player.audioB.duration * total_data.player.audioB.bpm / 60
+        total_data.player.audioA.loaded = True
+        total_data.player.audioB.loaded = True
+        alphaset()
+    except (ValueError, AttributeError):
+        #TODO: make error noise
+        error_occured()
+        return
+    total_data.player.play_pause()
 
 total_data = UIData()
 
@@ -157,7 +170,7 @@ right_song.addWidget(song_b_menu); right_song.addWidget(song_b_bpm_input)
 settings = QHBoxLayout()
 play_pause_button = QPushButton("⏯️")
 play_pause_button.setStyleSheet("font-size : 60px;")
-play_pause_button.clicked.connect(total_data.player.play_pause) #Temporarily debugging
+play_pause_button.clicked.connect(ensure_inits_and_go)
 
 slider_box = QVBoxLayout()
 slider_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
