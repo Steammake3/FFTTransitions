@@ -99,7 +99,7 @@ class Player:
         chunkA = self.get_chunky_cheese(next_frame_amount, Player.INDEX_A, self.mix_beats)
         chunkB = self.get_chunky_cheese(next_frame_amount, Player.INDEX_B, self.mix_beats)
 
-        true_alpha = np.sin(self.alpha * np.pi / 2)
+        true_alpha = self.easing()
 
         return np.clip(lerp(chunkA, chunkB, true_alpha), -1.0, 1.0)
 
@@ -133,11 +133,16 @@ class Player:
 
     def set_alpha(self, a):
         self.alpha = a
-        self.like_rn_bpm = lerp(self.audioA.bpm, self.audioB.bpm, a)
+        if self.audioA.loaded and self.audioB.loaded:
+            self.like_rn_bpm = lerp(self.audioA.bpm, self.audioB.bpm, a)
 
     def current_duration(self):
         return lerp(self.audioA.duration, self.audioB.duration, self.alpha)
 
     def set_progress(self):
-        self.progress = lerp(self.mix_beats / self.audioA.length_in_beats, 
+        if self.audioA.loaded and self.audioB.loaded:
+            self.progress = lerp(self.mix_beats / self.audioA.length_in_beats, 
                                      self.mix_beats / self.audioB.length_in_beats, self.alpha)
+
+    def easing(self):
+        return -0.5 * np.sin((self.alpha+0.5)*np.pi)+0.5

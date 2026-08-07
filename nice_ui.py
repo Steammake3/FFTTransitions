@@ -47,7 +47,11 @@ def bBPM():
 def alphaset():
     total_data.player.set_alpha(which_slider.value()/1000000)
     total_data.player.set_progress()
-def progset(): total_data.player.seek(progress_slider.value()/1000000)
+def progset():
+    if total_data.player.audioA.loaded and total_data.player.audioB.loaded:
+        total_data.player.seek(progress_slider.value()/1000000)
+    else:
+        update_most()
 
 def update_most():
     progress_slider.blockSignals(True)
@@ -90,6 +94,7 @@ TITLEFONT = """font-family : "Courier New";
 
 DEFONT = """font-family : "Courier New";
     font-size : 20px;
+    color : #EEEEEE;
     """
 
 ROUNDOUTLINE = """border-style : solid;
@@ -98,9 +103,9 @@ ROUNDOUTLINE = """border-style : solid;
     border-radius : 10px;
 """
 
-#19452e=Dark #427058=Light
+#19452e=Dark #427058=Light #102e1e=Even Darker!
 app.setStyleSheet(f"""
-    QWidget#window {{background-color : #19452e;}}
+    QWidget#window {{background-color : #102e1e;}}
 
     QPushButton {{
         {DEFONT}
