@@ -7,6 +7,7 @@ N_FFT = 2048
 HOP_SIZE = 512
 WINDOW_SHAPE = "hann"
 FFT_SIZE = (N_FFT // HOP_SIZE - 1) * HOP_SIZE + N_FFT
+FADE_LEN = 64 #Samples
 
 def lerp(a, b, t): return (b-a)*t + a
 
@@ -119,6 +120,7 @@ class Player:
         self.like_rn_bpm = self.audioA.bpm
 
         self.playing = False
+        self.previous_audio = None
 
     def callback(self, outdata, frames, time, status):
 
@@ -141,7 +143,7 @@ class Player:
 
         if self.stream is None:
             self.stream = sd.OutputStream(self.audioA.sample_rate, channels=2,
-                                          callback=self.callback, blocksize=FFT_SIZE)
+                                          callback=self.callback, blocksize=HOP_SIZE * 2)
 
         self.stream.start()
         self.playing = True
@@ -161,6 +163,7 @@ class Player:
         self.audioB.reset_vocoder(self.beats_to_frames(self.mix_beats))
 
         self.progress = percentage
+        self.previous_audio = None
 
     def mixer(self, next_frame_amount):
         #TODO for rn
@@ -172,30 +175,38 @@ class Player:
 
         true_alpha = self.easing()
 
-        #spectraMix = lerp(spectraA, spectraB, true_alpha)
+        spectraMix = slerp(spectraA, spectraB, true_alpha)
         """spectraMix = (
             lerp(np.abs(spectraA), np.abs(spectraB), true_alpha)
             * np.exp(1j * np.angle(spectraA))
         )"""
-        spectraMix = spectraA
 
-        audioL = librosa.istft(spectraMix[0], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE, length=next_frame_amount)
-        audioR = librosa.istft(spectraMix[1], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE, length=next_frame_amount)
+        audioL = librosa.istft(spectraMix[0], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE)
+        audioR = librosa.istft(spectraMix[1], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE)
 
-        return np.stack((audioL, audioR), axis=1)
+        audio =  np.stack((audioL[:next_frame_amount], audioR[:next_frame_amount]), axis=1)
+
+        return audio
 
     def get_chunky_cheese(self, next_frame_amount, which_song, start_beat):
         whichis = self.audioA
 
         if which_song == self.INDEX_B: whichis = self.audioB
 
-        num_hops = N_FFT // HOP_SIZE
+        num_hops = next_frame_amount // HOP_SIZE + N_FFT // HOP_SIZE - 1
 
         bps = self.like_rn_bpm / 60 / whichis.sample_rate #Beats per sample . Space
         beats_in_range = (start_beat + np.arange(num_hops) * bps * HOP_SIZE)
 
         beats_to_seconds = beats_in_range * 60 / whichis.bpm
         location_o_frames = beats_to_seconds * whichis.sample_rate / HOP_SIZE
+
+        if start_beat >= whichis.length_in_beats:
+            print("SONG ENDED:", whichis.path, start_beat)
+
+        if np.any(np.abs(location_o_frames - np.round(location_o_frames)) < 1e-6):
+            #print("FRAME BOUNDARY:", location_o_frames)
+            pass
 
         #Tip: replace beats_to_seconds with beats_in_range for an odd effect
 
@@ -207,7 +218,7 @@ class Player:
 
         fract = fract[np.newaxis, np.newaxis, :]
 
-        retval =  slerp(l_spectra, r_spectra, fract)
+        retval = slerp(l_spectra, r_spectra, fract)
 
         return retval
 

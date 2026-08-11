@@ -37,7 +37,7 @@ def ssB():
 
     song_b_name_label.setText("Loading...")
     Thread(target=total_data.player.audioB.load, args=(total_data.song_b_path, ), daemon=True).start()
-    total_data.player.audioA.mark_as_unloaded()
+    total_data.player.audioB.mark_as_unloaded()
 
 def aBPM():
     try: total_data.player.audioA.bpm = float(song_a_bpm_input.text())
@@ -76,6 +76,7 @@ def ensure_inits_and_go():
         error_occured()
         return
     total_data.player.play_pause()
+    print(f"Alpha: {total_data.player.alpha}, Mix Beats: {total_data.player.mix_beats}")
 
 total_data = UIData()
 
