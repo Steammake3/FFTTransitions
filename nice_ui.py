@@ -29,6 +29,7 @@ def ssA():
 
     song_a_name_label.setText("Loading...")
     Thread(target=total_data.player.audioA.load, args=(total_data.song_a_path, ), daemon=True).start()
+    total_data.player.audioA.mark_as_unloaded()
 def ssB():
     song_select = select_song(song_b_name_label)
     if song_select is None: return
@@ -36,6 +37,7 @@ def ssB():
 
     song_b_name_label.setText("Loading...")
     Thread(target=total_data.player.audioB.load, args=(total_data.song_b_path, ), daemon=True).start()
+    total_data.player.audioA.mark_as_unloaded()
 
 def aBPM():
     try: total_data.player.audioA.bpm = float(song_a_bpm_input.text())
@@ -62,6 +64,7 @@ def update_most():
     if total_data.player.audioB.loaded_all_but_bpm: song_b_name_label.setText(elide(Path(total_data.song_b_path).name, 20))
 
 def ensure_inits_and_go():
+    aBPM(); bBPM()
     try:
         total_data.player.audioA.length_in_beats = total_data.player.audioA.duration * total_data.player.audioA.bpm / 60
         total_data.player.audioB.length_in_beats = total_data.player.audioB.duration * total_data.player.audioB.bpm / 60

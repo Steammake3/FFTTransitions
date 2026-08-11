@@ -6,8 +6,23 @@ import numpy as np
 N_FFT = 2048
 HOP_SIZE = 512
 WINDOW_SHAPE = "hann"
+FFT_SIZE = (N_FFT // HOP_SIZE - 1) * HOP_SIZE + N_FFT
 
 def lerp(a, b, t): return (b-a)*t + a
+
+def wrap_phase(x): return (x + np.pi) % (2 * np.pi) - np.pi #Wrap to (-pi, pi]
+
+def slerp(a, b, t, time_continuous = False):
+    """Circular interpolation between two complex numbers"""
+    a_phase = np.angle(a)
+    b_phase = np.angle(b)
+
+    if time_continuous: phase_diff = np.unwrap(b_phase - a_phase)
+    else: phase_diff = wrap_phase(b_phase - a_phase)
+
+    final_phase = a_phase + phase_diff * t
+
+    return lerp(np.abs(a), np.abs(b), t) * np.exp(1j * final_phase)
 
 errored, _ = sf.read(file = "./ErrorSound.wav")
 
@@ -18,6 +33,10 @@ class AudioTrack:
 
     def __init__(self, path : str | None = None):
         self.load(path)
+
+    def mark_as_unloaded(self):
+        self.loaded_all_but_bpm = False
+        self.loaded = False
 
     def load(self, path : str, quietness : float = 1):
         self.path = path
@@ -43,11 +62,46 @@ class AudioTrack:
                 )
 
             self.stft = np.array(self.stft)
+
+            self.pv_prev_phase = 0 #Phase vocoder shenanigans
+            self.pv_phase = 0
+
+            self.reset_vocoder(0) #Do this twice to avodi the first frame being uninited
             
             self.loaded_all_but_bpm = True
 
     def set_BPM(self, bpm):
         self.bpm = bpm
+
+    def reset_vocoder(self, start_frame_dude):
+        start_frame_dude = int(np.clip(start_frame_dude, 0, self.stft.shape[2]-1))
+
+        phase = np.angle(self.stft[:, :, start_frame_dude])
+
+        self.pv_prev_phase = phase.copy()
+        self.pv_phase = phase.copy()
+
+    def alter_rate(self, stft_frames, rate):
+
+        retval = np.zeros_like(stft_frames)
+
+        for i in range(stft_frames.shape[2]):
+            frame = stft_frames[:, :, i]
+            phase = np.angle(frame)
+
+            expected_bin_phase = (2.0 * np.pi * np.arange(N_FFT // 2 + 1) * HOP_SIZE / N_FFT)
+            phase_change = phase - self.pv_prev_phase
+            accumed_error = phase_change - (expected_bin_phase * rate)
+
+            accumed_error = wrap_phase(accumed_error)
+
+            self.pv_phase += accumed_error / rate + expected_bin_phase
+            corrected_frame = np.abs(frame) * np.exp(1.0j * self.pv_phase)
+
+            self.pv_prev_phase = phase
+            retval[:, :, i] = corrected_frame
+
+        return retval
 
 class Player:
 
@@ -86,7 +140,8 @@ class Player:
         if not (self.audioA.loaded and self.audioB.loaded): return
 
         if self.stream is None:
-            self.stream = sd.OutputStream(self.audioA.sample_rate, channels=2, callback=self.callback, blocksize=N_FFT)
+            self.stream = sd.OutputStream(self.audioA.sample_rate, channels=2,
+                                          callback=self.callback, blocksize=FFT_SIZE)
 
         self.stream.start()
         self.playing = True
@@ -101,6 +156,10 @@ class Player:
 
     def seek(self, percentage):
         self.mix_beats = percentage * self.current_duration() * self.like_rn_bpm / 60
+
+        self.audioA.reset_vocoder(self.beats_to_frames(self.mix_beats))
+        self.audioB.reset_vocoder(self.beats_to_frames(self.mix_beats))
+
         self.progress = percentage
 
     def mixer(self, next_frame_amount):
@@ -108,9 +167,17 @@ class Player:
         spectraA = self.get_chunky_cheese(next_frame_amount, Player.INDEX_A, self.mix_beats)
         spectraB = self.get_chunky_cheese(next_frame_amount, Player.INDEX_B, self.mix_beats)
 
+        #spectraA = self.audioA.alter_rate(spectraA, self.like_rn_bpm/self.audioA.bpm)
+        #spectraB = self.audioB.alter_rate(spectraB, self.like_rn_bpm/self.audioB.bpm)
+
         true_alpha = self.easing()
 
-        spectraMix = lerp(spectraA, spectraB, true_alpha)
+        #spectraMix = lerp(spectraA, spectraB, true_alpha)
+        """spectraMix = (
+            lerp(np.abs(spectraA), np.abs(spectraB), true_alpha)
+            * np.exp(1j * np.angle(spectraA))
+        )"""
+        spectraMix = spectraA
 
         audioL = librosa.istft(spectraMix[0], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE, length=next_frame_amount)
         audioR = librosa.istft(spectraMix[1], n_fft=N_FFT, hop_length=HOP_SIZE, window=WINDOW_SHAPE, length=next_frame_amount)
@@ -122,7 +189,7 @@ class Player:
 
         if which_song == self.INDEX_B: whichis = self.audioB
 
-        num_hops = next_frame_amount // HOP_SIZE
+        num_hops = N_FFT // HOP_SIZE
 
         bps = self.like_rn_bpm / 60 / whichis.sample_rate #Beats per sample . Space
         beats_in_range = (start_beat + np.arange(num_hops) * bps * HOP_SIZE)
@@ -140,7 +207,7 @@ class Player:
 
         fract = fract[np.newaxis, np.newaxis, :]
 
-        retval =  l_spectra * (1-fract) + r_spectra * (fract)
+        retval =  slerp(l_spectra, r_spectra, fract)
 
         return retval
 
@@ -159,3 +226,6 @@ class Player:
 
     def easing(self):
         return -0.5 * np.sin((self.alpha+0.5)*np.pi)+0.5
+
+    def beats_to_frames(self, beats):
+        return beats * 60 / self.like_rn_bpm * self.audioA.sample_rate / HOP_SIZE
